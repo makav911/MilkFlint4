@@ -1,4 +1,4 @@
-name: Build MilkFlint4 QoS modules
+name: Build MilkFlint4 Full QoS Firmware
 
 on:
   workflow_dispatch:
@@ -30,7 +30,6 @@ jobs:
       - name: Prepare feeds
         run: |
           ./scripts/feeds update -a
-          git -C feeds/burrow apply package-does-not-exist.patch 2>/dev/null && exit 1 || true
           git -C feeds/burrow apply "$GITHUB_WORKSPACE/package/milkflint/patches/feeds-burrow/100-milkflint-native-settings.patch"
           mkdir -p feeds/packages/utils/glinet-panel-ui/patches
           cp package/milkflint/patches/feeds-packages/glinet-panel-ui/*.patch \
@@ -40,34 +39,60 @@ jobs:
             feeds/packages/utils/ucode-mod-lvgl/patches/
           ./scripts/feeds install -a
 
-      - name: Configure QoS modules
+      - name: Configure full QoS firmware
         run: |
           cp milkflint/diffconfig .config
-          for pkg in kmod-sched kmod-sched-cake kmod-sched-ctinfo kmod-ifb; do
-            echo "CONFIG_PACKAGE_${pkg}=m" >> .config
-          done
-          make defconfig
-          for pkg in kmod-sched kmod-sched-cake kmod-sched-ctinfo kmod-ifb; do
-            grep -E "^CONFIG_PACKAGE_${pkg}=[my]$" .config
+
+          PACKAGES="kmod-ifb kmod-sched kmod-sched-cake kmod-sched-ctinfo kmod-lib-textsearch kmod-sched-act-pedit kmod-sched-ets kmod-sched-gred tc-full ip-full conntrack coreutils-timeout tcpdump-mini sqm-scripts luci-app-sqm openssh-sftp-server uhttpd-mod-ucode"
+
+          for pkg in $PACKAGES; do
+            sed -i "/^CONFIG_PACKAGE_${pkg}=/d; /^# CONFIG_PACKAGE_${pkg} is not set$/d" .config
+            echo "CONFIG_PACKAGE_${pkg}=y" >> .config
           done
 
-      - name: Compile
+          make defconfig
+
+          for pkg in $PACKAGES; do
+            grep -Fx "CONFIG_PACKAGE_${pkg}=y" .config
+          done
+
+      - name: Compile full firmware
         run: |
           make -j"$(nproc)" world V=s
 
-      - name: Collect packages
+      - name: Collect firmware and packages
         run: |
-          mkdir -p out
-          for pkg in kmod-sched kmod-sched-cake kmod-sched-ctinfo kmod-ifb; do
-            find bin -type f -name "${pkg}-[0-9]*.apk" -exec cp -v {} out/ \;
-          done
-          find build_dir -name .vermagic -exec cat {} \; > out/kernel-abi.txt
-          cp .config out/build-config.txt
-          ls -lh out/
+          mkdir -p out/firmware out/kmods out/keys
 
-      - name: Upload APK packages
+          TARGET="bin/targets/mediatek/filogic"
+
+          find "$TARGET" -maxdepth 1 -type f \
+            \( -name '*.bin' -o -name '*.itb' -o -name '*.manifest' -o -name '*.json' -o -name '*.buildinfo' \) \
+            -exec cp -v {} out/firmware/ \;
+
+          find out/firmware -name '*gl-be14000*sysupgrade*' | grep .
+
+          find bin -type f -name 'kmod-*.apk' \
+            -exec cp -v {} out/kmods/ \;
+
+          find build_dir -name .vermagic \
+            -exec cat {} \; > out/kernel-abi.txt
+
+          cp .config out/build-config.txt
+
+          find . -maxdepth 1 -type f \
+            \( -name '*.pub' -o -name '*.pem.pub' \) \
+            -exec cp -v {} out/keys/ \;
+
+          cd out
+          find . -type f ! -name SHA256SUMS \
+            -exec sha256sum {} \; > SHA256SUMS
+
+      - name: Upload full firmware
         uses: actions/upload-artifact@v4
         with:
-          name: MilkFlint4-QoS-modules
+          name: MilkFlint4-2.0.0-Full-QoS
           path: out/
           if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
