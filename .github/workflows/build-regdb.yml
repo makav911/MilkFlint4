@@ -22,7 +22,29 @@ jobs:
           wget -O original.patch https://raw.githubusercontent.com/makav911/MilkFlint4/2dbdab43b69626789009244f6611348df7925f13/package/firmware/wireless-regdb/patches/500-world-regd-5GHz.patch
           patch -p1 < original.patch
 
-      - name: Compile regulatory database
+      - name: Verify original database
+        run: |
+          cd wireless-regdb-2026.09.03
+          python3 db2fw.py regulatory.db db.txt
+          echo "c682b8e0f2f61385929586409f092638ba84dd795503d220be15b5c3d16dd75d  regulatory.db" | sha256sum -c -
+
+      - name: Apply experimental US 6GHz patch
+        run: |
+          cd wireless-regdb-2026.09.03
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("db.txt")
+          s = p.read_text()
+          start = s.index("country US:")
+          end = s.index("\ncountry ", start + 1)
+          us = s[start:end]
+          old = "(5925 - 7125 @ 320), (12), NO-OUTDOOR, NO-IR"
+          new = "(5925 - 7125 @ 320), (12), NO-OUTDOOR"
+          assert us.count(old) == 1
+          p.write_text(s[:start] + us.replace(old, new) + s[end:])
+          PY
+
+      - name: Compile patched database
         run: |
           cd wireless-regdb-2026.09.03
           python3 db2fw.py regulatory.db db.txt
@@ -32,14 +54,9 @@ jobs:
           sha256sum regulatory.db > SHA256SUMS
           cat SHA256SUMS
 
-      - name: Verify original checksum
-        run: |
-          cd out
-          echo "c682b8e0f2f61385929586409f092638ba84dd795503d220be15b5c3d16dd75d  regulatory.db" | sha256sum -c -
-
       - name: Upload regulatory database
         uses: actions/upload-artifact@v4
         with:
-          name: MilkFlint4-RegDB
+          name: MilkFlint4-RegDB-US6GHz
           path: out/
           retention-days: 14
