@@ -16,19 +16,26 @@ jobs:
           wget https://www.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-2026.09.03.tar.xz
           tar -xf wireless-regdb-2026.09.03.tar.xz
 
-      - name: Build experimental database
+      - name: Apply original MilkFlint4 patch
         run: |
           cd wireless-regdb-2026.09.03
-          cp db.txt db.original.txt
+          wget -O original.patch https://raw.githubusercontent.com/makav911/MilkFlint4/2dbdab43b69626789009244f6611348df7925f13/package/firmware/wireless-regdb/patches/500-world-regd-5GHz.patch
+          patch -p1 < original.patch
 
+      - name: Compile regulatory database
+        run: |
+          cd wireless-regdb-2026.09.03
           python3 db2fw.py regulatory.db db.txt
-
           mkdir -p ../out
-          cp regulatory.db ../out/
-          cp db.txt ../out/
-
+          cp regulatory.db db.txt ../out/
           cd ../out
           sha256sum regulatory.db > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Verify original checksum
+        run: |
+          cd out
+          echo "c682b8e0f2f61385929586409f092638ba84dd795503d220be15b5c3d16dd75d  regulatory.db" | sha256sum -c -
 
       - name: Upload regulatory database
         uses: actions/upload-artifact@v4
