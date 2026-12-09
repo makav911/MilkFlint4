@@ -1,0 +1,38 @@
+name: Build Experimental Regulatory Database
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-regdb:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download wireless-regdb
+        run: |
+          wget https://www.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-2026.09.03.tar.xz
+          tar -xf wireless-regdb-2026.09.03.tar.xz
+
+      - name: Build experimental database
+        run: |
+          cd wireless-regdb-2026.09.03
+          cp db.txt db.original.txt
+
+          python3 db2fw.py regulatory.db db.txt
+
+          mkdir -p ../out
+          cp regulatory.db ../out/
+          cp db.txt ../out/
+
+          cd ../out
+          sha256sum regulatory.db > SHA256SUMS
+
+      - name: Upload regulatory database
+        uses: actions/upload-artifact@v4
+        with:
+          name: MilkFlint4-RegDB
+          path: out/
+          retention-days: 14
